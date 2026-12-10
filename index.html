@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#059669">
+  <link rel="manifest" href="./manifest.json">
+  <title>スーパー単価比較＆買い物リスト</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans pb-24 max-w-md mx-auto min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- ヘッダー -->
+  <header class="bg-emerald-600 text-white px-4 py-3 shadow-sm sticky top-0 z-20 flex items-center justify-between">
+    <h1 class="text-lg font-bold tracking-tight flex items-center gap-2">
+      <span>🛒</span> スーパー単価比較メモ
+    </h1>
+    <span id="header-badge" class="text-xs bg-emerald-700 px-2.5 py-1 rounded-full font-medium">3店舗登録中</span>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 p-4 w-full">
+
+    <!-- ==================== タブ1: 買い物リスト ==================== -->
+    <section id="tab-list" class="space-y-4">
+      <!-- まとめ買い最安シミュレーション -->
+      <div class="bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-2xl p-4 shadow-md">
+        <div class="text-xs font-medium text-emerald-100 mb-1">未購入リストのまとめ買い最安判定</div>
+        <div id="best-store-summary" class="text-base font-bold">
+          リストに商品を追加すると最安店舗を計算します
+        </div>
+        <div id="store-totals-breakdown" class="mt-3 pt-2.5 border-t border-emerald-500/40 space-y-1.5 text-xs"></div>
+      </div>
+
+      <!-- 買い物リスト追加フォーム -->
+      <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 relative">
+        <div class="flex gap-2">
+          <input type="text" id="list-input" placeholder="買うものを入力（例：牛乳、たまご）"
+            class="min-w-0 flex-1 bg-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <button id="list-add-btn" class="shrink-0 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold px-4 py-2.5 rounded-xl text-sm transition">
+            追加
+          </button>
+        </div>
+        <!-- 入力連動の絞り込み候補 -->
+        <div id="list-suggestions" class="hidden mt-2 border-t border-slate-100 pt-2 space-y-1"></div>
+      </div>
+
+      <!-- 買い物リスト本体 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <h2 class="font-bold text-sm text-slate-700">買い物リスト</h2>
+          <button id="clear-checked-btn" class="text-xs text-rose-500 font-medium hover:underline">購入済みを削除</button>
+        </div>
+        <ul id="shopping-list-ul" class="divide-y divide-slate-100"></ul>
+      </div>
+    </section>
+
+    <!-- ==================== タブ2: 価格比較表 ==================== -->
+    <section id="tab-compare" class="hidden space-y-3">
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-200/80">
+        <input type="text" id="compare-search" placeholder="🔍 商品名で検索..."
+          class="w-full bg-slate-100 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+      </div>
+      <div id="compare-cards" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== タブ3: 価格を登録 ==================== -->
+    <section id="tab-add" class="hidden">
+      <form id="price-form" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 space-y-4">
+        <h2 class="font-bold text-base text-slate-800 border-b border-slate-100 pb-2">店頭価格・単価を登録</h2>
+
+        <!-- 商品名＋絞り込み候補 -->
+        <div class="relative">
+          <label class="block text-xs font-bold text-slate-600 mb-1">商品名</label>
+          <input type="text" id="reg-name" required placeholder="例：牛乳、鶏むね肉、たまご"
+            class="w-full bg-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <div id="reg-suggestions" class="hidden mt-1.5 bg-slate-50 border border-slate-200 rounded-xl p-1.5 space-y-1"></div>
+        </div>
+
+        <!-- 店舗選択 -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">スーパー（店舗）</label>
+          <select id="reg-store" class="w-full bg-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+
+        <!-- 価格と税区分 -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">価格（円）</label>
+          <input type="number" id="reg-price" required min="1" step="any" placeholder="例：198"
+            class="w-full bg-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+
+          <!-- 税込 / 税抜8% / 税抜10% 切替 -->
+          <div class="grid grid-cols-3 gap-1.5 mt-2">
+            <button type="button" data-tax="included" class="tax-btn bg-emerald-600 text-white font-bold py-1.5 rounded-lg text-xs border border-emerald-600 transition">税込</button>
+            <button type="button" data-tax="8" class="tax-btn bg-slate-100 text-slate-600 font-medium py-1.5 rounded-lg text-xs border border-slate-200 transition">税抜(8%)</button>
+            <button type="button" data-tax="10" class="tax-btn bg-slate-100 text-slate-600 font-medium py-1.5 rounded-lg text-xs border border-slate-200 transition">税抜(10%)</button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">※税抜(8%)：食品 ／ 税抜(10%)：日用品・お酒・みりん等</p>
+        </div>
+
+        <!-- 内容量と単位 -->
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">内容量と単位（単価計算用）</label>
+          <div class="flex gap-2">
+            <input type="number" id="reg-amount" required min="0.1" step="any" placeholder="例：1000"
+              class="min-w-0 flex-1 bg-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <select id="reg-unit" class="shrink-0 bg-slate-100 rounded-xl px-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="g">g（100g単価）</option>
+              <option value="ml">ml（100ml単価）</option>
+              <option value="個">個（1個単価）</option>
+              <option value="枚">枚（1枚単価）</option>
+              <option value="本">本（1本単価）</option>
+              <option value="袋">袋（1袋単価）</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- リアルタイム単価プレビュー -->
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center">
+          <div class="text-xs text-emerald-700 font-medium">税込換算＆単価プレビュー</div>
+          <div id="unit-price-preview" class="text-base font-bold text-emerald-900 mt-0.5">金額と内容量を入力してください</div>
+        </div>
+
+        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold py-3 rounded-xl text-sm shadow-sm transition">
+          この価格を保存する
+        </button>
+      </form>
+    </section>
+
+    <!-- ==================== タブ4: 店舗設定 ==================== -->
+    <section id="tab-settings" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-base text-slate-800">よく行くスーパー設定</h2>
+          <span class="text-xs text-slate-400">最大5店舗</span>
+        </div>
+        <div id="store-settings-list" class="space-y-2"></div>
+
+        <!-- 店舗追加欄（スマホ幅はみ出し防止済み） -->
+        <div id="add-store-box" class="pt-2 border-t border-slate-100 flex gap-2 w-full">
+          <input type="text" id="new-store-name" placeholder="新しい店舗名を追加..."
+            class="min-w-0 flex-1 bg-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <button id="add-store-btn" class="shrink-0 bg-slate-800 text-white font-bold px-4 py-2 rounded-xl text-sm">追加</button>
+        </div>
+      </div>
+
+      <!-- 折りたたみ式のバックアップ・初期化 -->
+      <details class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <summary class="px-4 py-3 text-xs font-bold text-slate-600 cursor-pointer select-none hover:bg-slate-50">
+          データ管理・バックアップ（タップで開く）
+        </summary>
+        <div class="px-4 pb-4 pt-2 border-t border-slate-100 space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <button id="export-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs">
+              バックアップ保存
+            </button>
+            <label class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs text-center cursor-pointer">
+              データ復元
+              <input type="file" id="import-file" accept=".json" class="hidden">
+            </label>
+          </div>
+          <button id="reset-sample-btn" class="w-full text-xs text-rose-500 py-2 hover:underline">
+            初期サンプルデータに戻す
+          </button>
+        </div>
+      </details>
+    </section>
+
+  </main>
+
+  <!-- 下部ナビゲーションバー -->
+  <nav class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 grid grid-cols-4 py-1.5 z-30 shadow-lg">
+    <button data-tab="list" class="nav-btn text-emerald-600 flex flex-col items-center py-1 gap-0.5">
+      <span class="text-lg">📝</span>
+      <span class="text-[10px] font-bold">買い物リスト</span>
+    </button>
+    <button data-tab="compare" class="nav-btn text-slate-400 flex flex-col items-center py-1 gap-0.5">
+      <span class="text-lg">📊</span>
+      <span class="text-[10px] font-bold">価格比較表</span>
+    </button>
+    <button data-tab="add" class="nav-btn text-slate-400 flex flex-col items-center py-1 gap-0.5">
+      <span class="text-lg">➕</span>
+      <span class="text-[10px] font-bold">価格を登録</span>
+    </button>
+    <button data-tab="settings" class="nav-btn text-slate-400 flex flex-col items-center py-1 gap-0.5">
+      <span class="text-lg">🏪</span>
+      <span class="text-[10px] font-bold">店舗設定</span>
+    </button>
+  </nav>
+
+  <script>
+    /**
+     * 1. 計算ロジック担当クラス
+     */
+    class PriceCalculator {
+      static toTaxIncluded(rawPrice, taxType) {
+        const price = Number(rawPrice);
+        if (taxType === '8') return Math.round(price * 1.08);
+        if (taxType === '10') return Math.round(price * 1.10);
+        return Math.round(price);
+      }
+
+      static calcUnitPrice(taxIncludedPrice, amount, unit) {
+        const base = (unit === 'g' || unit === 'ml') ? 100 : 1;
+        const unitPrice = (taxIncludedPrice / Number(amount)) * base;
+        return {
+          value: Math.round(unitPrice * 10) / 10,
+          label: `${base}${unit}あたり`
+        };
+      }
+    }
+
+    /**
+     * 2. データ保存・管理担当クラス
+     */
+    class StoreRepository {
+      constructor() {
+        this.STORAGE_KEY = 'supermarket_tracker_v2';
+        this.data = this.load();
+      }
+
+      getDefaultData() {
+        return {
+          stores: [
+            { id: 's1', name: 'スーパーA（駅前）' },
+            { id: 's2', name: 'スーパーB（業務系）' },
+            { id: 's3', name: 'スーパーC（ドラッグ併設）' }
+          ],
+          products: [
+            {
+              name: '牛乳',
+              unit: 'ml',
+              prices: {
+                s1: { taxIncluded: 214, rawPrice: 198, taxType: '8', amount: 1000, updatedAt: '2026-12-01' },
+                s2: { taxIncluded: 192, rawPrice: 178, taxType: '8', amount: 1000, updatedAt: '2026-12-01' }
+              }
+            },
+            {
+              name: 'たまご',
+              unit: '個',
+              prices: {
+                s1: { taxIncluded: 257, rawPrice: 238, taxType: '8', amount: 10, updatedAt: '2026-12-01' },
+                s3: { taxIncluded: 235, rawPrice: 218, taxType: '8', amount: 10, updatedAt: '2026-12-01' }
+              }
+            }
+          ],
+          shoppingList: [
+            { id: 'item1', name: '牛乳', checked: false },
+            { id: 'item2', name: 'たまご', checked: false }
+          ]
+        };
+      }
+
+      load() {
+        const saved = localStorage.getItem(this.STORAGE_KEY);
+        return saved ? JSON.parse(saved) : this.getDefaultData();
+      }
+
+      save() {
+        localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this.data));
+      }
+
+      upsertPrice({ name, storeId, rawPrice, taxType, amount, unit }) {
+        const cleanName = name.trim();
+        const taxIncluded = PriceCalculator.toTaxIncluded(rawPrice, taxType);
+        const today = new Date().toISOString().slice(0, 10);
+
+        let product = this.data.products.find(p => p.name === cleanName);
+        if (!product) {
+          product = { name: cleanName, unit, prices: {} };
+          this.data.products.push(product);
+        }
+        product.unit = unit;
+        product.prices[storeId] = {
+          taxIncluded,
+          rawPrice: Number(rawPrice),
+          taxType,
+          amount: Number(amount),
+          updatedAt: today
+        };
+        this.save();
+      }
+
+      deleteProduct(name) {
+        this.data.products = this.data.products.filter(p => p.name !== name);
+        this.save();
+      }
+
+      addShoppingItem(name) {
+        const clean = name.trim();
+        if (!clean) return;
+        this.data.shoppingList.unshift({
+          id: 'item_' + Date.now(),
+          name: clean,
+          checked: false
+        });
+        this.save();
+      }
+
+      toggleShoppingItem(id) {
+        const item = this.data.shoppingList.find(i => i.id === id);
+        if (item) {
+          item.checked = !item.checked;
+          this.save();
+        }
+      }
+
+      clearCheckedItems() {
+        this.data.shoppingList = this.data.shoppingList.filter(i => !i.checked);
+        this.save();
+      }
+
+      addStore(name) {
+        if (this.data.stores.length >= 5 || !name.trim()) return;
+        this.data.stores.push({ id: 's_' + Date.now(), name: name.trim() });
+        this.save();
+      }
+
+      updateStoreName(id, newName) {
+        const store = this.data.stores.find(s => s.id === id);
+        if (store && newName.trim()) {
+          store.name = newName.trim();
+          this.save();
+        }
+      }
+
+      deleteStore(id) {
+        if (this.data.stores.length <= 1) return alert('最低1店舗は必要です');
+        this.data.stores = this.data.stores.filter(s => s.id !== id);
+        this.data.products.forEach(p => delete p.prices[id]);
+        this.save();
+      }
+    }
+
+    /**
+     * 3. 画面描画・操作受付担当クラス
+     */
+    class AppUI {
+      constructor(repo) {
+        this.repo = repo;
+        this.selectedTax = 'included';
+        this.bindEvents();
+        this.renderAll();
+      }
+
+      bindEvents() {
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          btn.addEventListener('click', () => this.switchTab(btn.dataset.tab));
+        });
+
+        const listInput = document.getElementById('list-input');
+        document.getElementById('list-add-btn').addEventListener('click', () => {
+          this.repo.addShoppingItem(listInput.value);
+          listInput.value = '';
+          document.getElementById('list-suggestions').classList.add('hidden');
+          this.renderShoppingList();
+        });
+        listInput.addEventListener('input', () => {
+          this.renderSuggestions(listInput.value, 'list-suggestions', (product) => {
+            this.repo.addShoppingItem(product.name);
+            listInput.value = '';
+            document.getElementById('list-suggestions').classList.add('hidden');
+            this.renderShoppingList();
+          });
+        });
+        document.getElementById('clear-checked-btn').addEventListener('click', () => {
+          this.repo.clearCheckedItems();
+          this.renderShoppingList();
+        });
+
+        document.getElementById('compare-search').addEventListener('input', () => this.renderCompare());
+
+        const regName = document.getElementById('reg-name');
+        regName.addEventListener('input', () => {
+          this.renderSuggestions(regName.value, 'reg-suggestions', (product) => {
+            regName.value = product.name;
+            document.getElementById('reg-unit').value = product.unit;
+            document.getElementById('reg-suggestions').classList.add('hidden');
+            this.updatePreview();
+          });
+        });
+
+        document.querySelectorAll('.tax-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.selectedTax = btn.dataset.tax;
+            document.querySelectorAll('.tax-btn').forEach(b => {
+              const active = b.dataset.tax === this.selectedTax;
+              b.className = active
+                ? 'tax-btn bg-emerald-600 text-white font-bold py-1.5 rounded-lg text-xs border border-emerald-600 transition'
+                : 'tax-btn bg-slate-100 text-slate-600 font-medium py-1.5 rounded-lg text-xs border border-slate-200 transition';
+            });
+            this.updatePreview();
+          });
+        });
+
+        ['reg-price', 'reg-amount', 'reg-unit'].forEach(id => {
+          document.getElementById(id).addEventListener('input', () => this.updatePreview());
+        });
+
+        document.getElementById('price-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          this.repo.upsertPrice({
+            name: regName.value,
+            storeId: document.getElementById('reg-store').value,
+            rawPrice: document.getElementById('reg-price').value,
+            taxType: this.selectedTax,
+            amount: document.getElementById('reg-amount').value,
+            unit: document.getElementById('reg-unit').value
+          });
+          e.target.reset();
+          document.getElementById('unit-price-preview').textContent = '保存しました！続けて登録できます';
+          this.renderAll();
+          this.switchTab('compare');
+        });
+
+        document.getElementById('add-store-btn').addEventListener('click', () => {
+          const input = document.getElementById('new-store-name');
+          this.repo.addStore(input.value);
+          input.value = '';
+          this.renderAll();
+        });
+
+        document.getElementById('export-btn').addEventListener('click', () => this.exportJSON());
+        document.getElementById('import-file').addEventListener('change', (e) => this.importJSON(e));
+        document.getElementById('reset-sample-btn').addEventListener('click', () => {
+          if (confirm('初期サンプルデータに戻しますか？')) {
+            this.repo.data = this.repo.getDefaultData();
+            this.repo.save();
+            this.renderAll();
+          }
+        });
+      }
+
+      switchTab(tabName) {
+        ['list', 'compare', 'add', 'settings'].forEach(t => {
+          document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+        });
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const isCurrent = btn.dataset.tab === tabName;
+          btn.classList.toggle('text-emerald-600', isCurrent);
+          btn.classList.toggle('text-slate-400', !isCurrent);
+        });
+      }
+
+      renderSuggestions(keyword, containerId, onSelect) {
+        const container = document.getElementById(containerId);
+        const q = keyword.trim().toLowerCase();
+        if (!q) {
+          container.classList.add('hidden');
+          return;
+        }
+        const matches = this.repo.data.products
+          .filter(p => p.name.toLowerCase().includes(q) && p.name.toLowerCase() !== q)
+          .slice(0, 5);
+
+        if (matches.length === 0) {
+          container.classList.add('hidden');
+          return;
+        }
+        container.innerHTML = '';
+        matches.forEach(p => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left text-xs px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 text-slate-700 flex justify-between items-center';
+          btn.innerHTML = `<span class="font-bold">${p.name}</span><span class="text-slate-400">候補から選択</span>`;
+          btn.onclick = () => onSelect(p);
+          container.appendChild(btn);
+        });
+        container.classList.remove('hidden');
+      }
+
+      updatePreview() {
+        const raw = document.getElementById('reg-price').value;
+        const amount = document.getElementById('reg-amount').value;
+        const unit = document.getElementById('reg-unit').value;
+        const preview = document.getElementById('unit-price-preview');
+
+        if (!raw || !amount || Number(amount) <= 0) {
+          preview.textContent = '金額と内容量を入力してください';
+          return;
+        }
+        const taxInc = PriceCalculator.toTaxIncluded(raw, this.selectedTax);
+        const u = PriceCalculator.calcUnitPrice(taxInc, amount, unit);
+        preview.textContent = `税込 ${taxInc}円（${u.label} ${u.value}円）`;
+      }
+
+      renderAll() {
+        document.getElementById('header-badge').textContent = `${this.repo.data.stores.length}店舗登録中`;
+        this.renderShoppingList();
+        this.renderCompare();
+        this.renderStoreSelect();
+        this.renderSettings();
+      }
+
+      renderShoppingList() {
+        const ul = document.getElementById('shopping-list-ul');
+        ul.innerHTML = '';
+        const list = this.repo.data.shoppingList;
+
+        if (list.length === 0) {
+          ul.innerHTML = '<li class="p-6 text-center text-xs text-slate-400">買い物リストは空です</li>';
+        } else {
+          list.forEach(item => {
+            const product = this.repo.data.products.find(p => p.name === item.name);
+            let cheapestText = '<span class="text-[11px] text-slate-400">価格未登録</span>';
+            if (product) {
+              const entries = Object.entries(product.prices);
+              if (entries.length > 0) {
+                entries.sort((a, b) => a[1].taxIncluded - b[1].taxIncluded);
+                const [bestStoreId, info] = entries[0];
+                const store = this.repo.data.stores.find(s => s.id === bestStoreId);
+                if (store) {
+                  cheapestText = `<span class="text-[11px] text-emerald-700 font-bold">最安: ${store.name} ${info.taxIncluded}円</span>`;
+                }
+              }
+            }
+
+            const li = document.createElement('li');
+            li.className = 'px-4 py-3 flex items-center justify-between gap-3 active:bg-slate-50 cursor-pointer';
+            li.innerHTML = `
+              <div class="flex items-center gap-3 min-w-0">
+                <input type="checkbox" ${item.checked ? 'checked' : ''} class="w-4 h-4 accent-emerald-600 rounded shrink-0">
+                <span class="text-sm font-medium truncate ${item.checked ? 'line-through text-slate-400' : 'text-slate-800'}">${item.name}</span>
+              </div>
+              <div class="shrink-0">${cheapestText}</div>
+            `;
+            li.onclick = () => {
+              this.repo.toggleShoppingItem(item.id);
+              this.renderShoppingList();
+            };
+            ul.appendChild(li);
+          });
+        }
+        this.renderBestStoreSummary();
+      }
+
+      renderBestStoreSummary() {
+        const unchecked = this.repo.data.shoppingList.filter(i => !i.checked);
+        const summaryEl = document.getElementById('best-store-summary');
+        const breakdownEl = document.getElementById('store-totals-breakdown');
+
+        if (unchecked.length === 0) {
+          summaryEl.textContent = '未購入のアイテムはありません';
+          breakdownEl.innerHTML = '';
+          return;
+        }
+
+        const results = this.repo.data.stores.map(store => {
+          let total = 0;
+          let matched = 0;
+          unchecked.forEach(item => {
+            const p = this.repo.data.products.find(prod => prod.name === item.name);
+            if (p && p.prices[store.id]) {
+              total += p.prices[store.id].taxIncluded;
+              matched++;
+            }
+          });
+          return { store, total, matched };
+        }).filter(r => r.matched > 0).sort((a, b) => b.matched - a.matched || a.total - b.total);
+
+        if (results.length === 0) {
+          summaryEl.textContent = '登録済み価格データと一致する商品がまだありません';
+          breakdownEl.innerHTML = '';
+          return;
+        }
+
+        const best = results[0];
+        summaryEl.textContent = `🏆 ${best.store.name}（合計 ${best.total.toLocaleString()}円 / ${best.matched}品）`;
+        breakdownEl.innerHTML = results.map(r => `
+          <div class="flex justify-between text-emerald-50">
+            <span>${r.store.name}（${r.matched}/${unchecked.length}品取扱）</span>
+            <span class="font-bold">${r.total.toLocaleString()}円</span>
+          </div>
+        `).join('');
+      }
+
+      renderCompare() {
+        const container = document.getElementById('compare-cards');
+        const query = document.getElementById('compare-search').value.trim().toLowerCase();
+        container.innerHTML = '';
+
+        const filtered = this.repo.data.products.filter(p => p.name.toLowerCase().includes(query));
+        if (filtered.length === 0) {
+          container.innerHTML = '<div class="text-center text-xs text-slate-400 py-8">該当する商品がありません</div>';
+          return;
+        }
+
+        filtered.forEach(product => {
+          const rows = this.repo.data.stores.map(store => {
+            const info = product.prices[store.id];
+            if (!info) return null;
+            const unit = PriceCalculator.calcUnitPrice(info.taxIncluded, info.amount, product.unit);
+            return { store, info, unit };
+          }).filter(Boolean).sort((a, b) => a.unit.value - b.unit.value);
+
+          const card = document.createElement('div');
+          card.className = 'bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-2.5';
+          card.innerHTML = `
+            <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 class="font-bold text-base text-slate-800">${product.name}</h3>
+              <button class="del-prod-btn text-xs text-slate-400 hover:text-rose-500">削除</button>
+            </div>
+            <div class="space-y-1.5">
+              ${rows.map((r, idx) => `
+                <div class="flex items-center justify-between p-2.5 rounded-xl ${idx === 0 ? 'bg-amber-50 border border-amber-200' : 'bg-slate-50'}">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                      ${idx === 0 ? '<span class="shrink-0 whitespace-nowrap text-xs bg-amber-400 text-amber-950 font-bold px-1.5 py-0.5 rounded">最安</span>' : ''}
+                      <span class="font-bold text-sm text-slate-800 truncate">${r.store.name}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">
+                      税込${r.info.taxIncluded}円 / ${r.info.amount}${product.unit}
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0 ml-2">
+                    <div class="text-sm font-extrabold ${idx === 0 ? 'text-amber-700' : 'text-slate-700'}">${r.unit.value}円</div>
+                    <div class="text-[10px] text-slate-400">${r.unit.label}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+          card.querySelector('.del-prod-btn').onclick = () => {
+            if (confirm(`「${product.name}」の価格データを削除しますか？`)) {
+              this.repo.deleteProduct(product.name);
+              this.renderAll();
+            }
+          };
+          container.appendChild(card);
+        });
+      }
+
+      renderStoreSelect() {
+        const select = document.getElementById('reg-store');
+        select.innerHTML = this.repo.data.stores
+          .map(s => `<option value="${s.id}">${s.name}</option>`)
+          .join('');
+      }
+
+      renderSettings() {
+        const list = document.getElementById('store-settings-list');
+        list.innerHTML = '';
+        this.repo.data.stores.forEach((store, index) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2 w-full';
+          row.innerHTML = `
+            <span class="shrink-0 w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold flex items-center justify-center">${index + 1}</span>
+            <input type="text" value="${store.name}" class="min-w-0 flex-1 bg-slate-100 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <button class="shrink-0 text-xs text-rose-500 font-bold px-2 py-2">削除</button>
+          `;
+          row.querySelector('input').addEventListener('change', (e) => {
+            this.repo.updateStoreName(store.id, e.target.value);
+            this.renderAll();
+          });
+          row.querySelector('button').onclick = () => {
+            this.repo.deleteStore(store.id);
+            this.renderAll();
+          };
+          list.appendChild(row);
+        });
+
+        document.getElementById('add-store-box').classList.toggle('hidden', this.repo.data.stores.length >= 5);
+      }
+
+      exportJSON() {
+        const blob = new Blob([JSON.stringify(this.repo.data, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `supermarket_backup_${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+      }
+
+      importJSON(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const parsed = JSON.parse(e.target.result);
+            if (parsed.stores && parsed.products) {
+              this.repo.data = parsed;
+              this.repo.save();
+              this.renderAll();
+              alert('データを復元しました！');
+            }
+          } catch {
+            alert('ファイルの読み込みに失敗しました');
+          }
+        };
+        reader.readAsText(file);
+      }
+    }
+
+    // アプリ起動
+    document.addEventListener('DOMContentLoaded', () => {
+      const repo = new StoreRepository();
+      new AppUI(repo);
+    });
+
+if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
